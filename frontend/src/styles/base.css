@@ -1,0 +1,56 @@
+/* ===== Design tokens and page background ===== */
+:root {
+  color-scheme: dark;
+
+  --bg: #0b1215;
+  --glass: rgba(24, 37, 41, 0.62);
+  --raised: rgba(190, 225, 225, 0.075);
+  --raised-hover: rgba(190, 225, 225, 0.13);
+  --well: rgba(4, 9, 11, 0.42);
+  --line: rgba(190, 225, 225, 0.12);
+
+  --text: #e9f0ef;
+  --text-soft: #a3b5b5;
+
+  --accent: #ff9466;
+  --accent-hover: #ffa680;
+  --on-accent: #2a1006;
+  --good: #6fd3ae;
+  --danger: #ff8080;
+  --danger-solid: #c93a43;
+
+  --radius: 10px;
+  --radius-large: 18px;
+  --gap: 14px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+  background:
+    radial-gradient(52vw 60vh at 4% 0%, rgba(38, 122, 122, 0.5), transparent 70%),
+    radial-gradient(46vw 60vh at 100% 100%, rgba(186, 82, 45, 0.36), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root { height: 100vh; height: 100dvh; }
+
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: none; }
+button:disabled { cursor: not-allowed; opacity: 0.45; }
+ul { list-style: none; }
+code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 0.9em; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+* { scrollbar-width: thin; scrollbar-color: var(--raised-hover) transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

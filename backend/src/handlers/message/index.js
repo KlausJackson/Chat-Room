@@ -1,9 +1,9 @@
 const sendHandler = require('./send')
 const searchHandler = require('./search')
 
-function messageHandler(socket, io) {
-	sendHandler(socket, io)
-	searchHandler(socket)
+function registerMessageHandlers(io, socket) {
+	sendHandler(io, socket)
+	searchHandler(io, socket)
 }
 
-module.exports = messageHandler
+module.exports = registerMessageHandlers

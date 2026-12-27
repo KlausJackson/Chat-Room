@@ -1,35 +1,20 @@
-const Message = require('../../models/Message')
+const { limits } = require('../../config')
+const AppError = require('../../utils/AppError')
+const onEvent = require('../../utils/onEvent')
+const { requireText } = require('../../utils/validate')
+const { findMessages } = require('../../services/messageService')
 
-function searchHandler(socket) {
-	socket.on('searchMessages', async ({ query }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const { currentRoomId } = socket
+function searchHandler(io, socket) {
+	onEvent(socket, 'searchMessages', async ({ query }) => {
+		if (!socket.currentRoomId) throw new AppError('You must be in a room to search.')
 
-		if (!currentRoomId) return callback({ error: 'You must be in a room to search.' })
-		if (!query || query.trim() === '') return callback({ error: 'Search query cannot be empty.' })
-
-		try {
-			const escaped = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-			const regex = new RegExp(escaped, 'i')
-
-			const messages = await Message.find({
-				roomId: currentRoomId,
-				deletedAt: null,
-				$or: [
-					{ content: regex },
-					{ username: regex },
-					{ 'fileInfo.name': regex }
-				]
-			})
-				.sort({ timestamp: 1 })
-				.limit(100)
-				.lean()
-
-			callback({ success: true, results: messages })
-		} catch (error) {
-			console.error('Error searching messages:', error)
-			callback({ error: 'Server error while searching.' })
+		const text = requireText(query, 'Search query', 200)
+		const regex = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+		const matches = {
+			type: { $ne: 'system' },
+			$or: [{ content: regex }, { username: regex }, { 'fileInfo.name': regex }]
 		}
+		return { results: await findMessages(socket.currentRoomId, matches, limits.searchResults) }
 	})
 }
 

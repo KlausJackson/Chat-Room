@@ -1,49 +1,40 @@
-const { emitRoomDetails, emitMessageToRoom } = require('../../utils/socketHelpers')
-const createVerifyAdmin = require('../../utils/verifyAdmin')
-
+const AppError = require('../../utils/AppError')
+const { requireText, optionalText } = require('../../utils/validate')
+const { evictSocket, getRole } = require('../../services/roomService')
+const { adminAction } = require('./adminAction')
 
 function banHandler(io, socket) {
-	const verifyAdmin = createVerifyAdmin(socket)
-	socket.on('adminBanIP', async ({ ipToBan, reason }, callback) => {
-		if (typeof callback !== 'function') callback = () => {} // default callback if not provided
+	adminAction(io, socket, 'adminBanIP', { right: 'ban' }, ({ room, role, payload }) => {
+		const ip = requireText(payload.ipToBan, 'IP address', 45)
+		const reason = optionalText(payload.reason, 'Reason', 200) || 'No reason provided.'
 
-		// verify admin right
-		const authResult = await verifyAdmin('ban')
-		if (!authResult) return callback({ error: 'Authorization failed.' })
-		const { room, isOwner } = authResult
+		const targetRole = getRole(room, ip)
+		if (targetRole.isOwner) throw new AppError('Cannot ban the room owner.')
+		if (targetRole.isAdmin && !role.isOwner) throw new AppError('Only the room owner can ban other admins.')
+		if (room.bannedIPs.some((b) => b.ipAddress === ip)) return { message: `IP ${ip} is already banned.` }
 
-		// check ip to ban
-		if (!ipToBan) return callback({ error: 'IP address to ban is required.' })
-		if (room.ownerIP === ipToBan) return callback({ error: 'Cannot ban the room owner.' })
-		if (room.admins.some((a) => a.ip === ipToBan) && !isOwner) return callback({ error: 'Only the room owner can ban other admins.' })
+		room.bannedIPs.push({ ipAddress: ip, reason, bannedByAdminIP: socket.currentUserIP })
+		room.admins = room.admins.filter((a) => a.ip !== ip)
 
-		try {
-			const existingBan = room.bannedIPs.find((b) => b.ipAddress === ipToBan)
-			if (existingBan) return callback({ success: true, message: `IP ${ipToBan} is already banned.` })
+		// Several people can share one IP, the ban removes all of them
+		const targets = room.activeUsers.filter((u) => u.ipAddress === ip)
+		targets.forEach((u) => evictSocket(io, u.socketId, room, `Banned: ${reason}`))
+		room.activeUsers = room.activeUsers.filter((u) => u.ipAddress !== ip)
 
-			// Kick the user if they're active
-			const activeUser = room.activeUsers.find((u) => u.ipAddress === ipToBan)
-			if (activeUser) {
-				const targetSocket = io.sockets.sockets.get(activeUser.socketId)
-				if (targetSocket) {
-					targetSocket.emit('kicked', { roomName: room.name, reason: reason || 'You have been banned.' })
-					targetSocket.leave(room.socketRoomId)
-					delete targetSocket.currentRoomId
-					delete targetSocket.currentRoomSocketId
-				}
-				room.activeUsers = room.activeUsers.filter((u) => u.ipAddress !== ipToBan)
-			}
-
-			room.bannedIPs.push({ ipAddress: ipToBan, reason: reason || 'No reason provided.', bannedByAdminIP: socket.currentUserIP })
-			await room.save()
-
-			callback({ success: true, message: `IP ${ipToBan} has been banned.` })
-			emitMessageToRoom(io, 'SYSTEM', 'System', 'system', room._id, `IP ${ipToBan} has been banned.`)
-			emitRoomDetails(io, room._id)
-		} catch (error) {
-			console.error('Error banning IP:', error)
-			callback({ error: 'Server error while banning IP.' })
+		// Everyone can read the announcement, so it must not contain the IP
+		const names = targets.map((u) => u.username).join(', ')
+		return {
+			message: `IP ${ip} has been banned.`,
+			announcement: names && `${names} ${targets.length > 1 ? 'have' : 'has'} been banned.`
 		}
+	})
+
+	adminAction(io, socket, 'adminUnbanIP', { right: 'ban' }, ({ room, payload }) => {
+		const ip = requireText(payload.ipToUnban, 'IP address', 45)
+		if (!room.bannedIPs.some((b) => b.ipAddress === ip)) throw new AppError('IP is not banned.')
+
+		room.bannedIPs = room.bannedIPs.filter((b) => b.ipAddress !== ip)
+		return { message: `IP ${ip} has been unbanned.` }
 	})
 }
 

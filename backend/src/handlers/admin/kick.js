@@ -1,36 +1,23 @@
-const { emitRoomDetails, emitMessageToRoom } = require('../../utils/socketHelpers')
-const createVerifyAdmin = require('../../utils/verifyAdmin')
+const AppError = require('../../utils/AppError')
+const { optionalText } = require('../../utils/validate')
+const { evictSocket, getRole } = require('../../services/roomService')
+const { adminAction, findTarget } = require('./adminAction')
 
 function kickHandler(io, socket) {
-	const verifyAdmin = createVerifyAdmin(socket)
-	socket.on('kickUser', async ({ socketIdToKick, reason }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const authResult = await verifyAdmin('kick')
-		if (!authResult) return callback({ error: 'Authorization failed.' })
-		const { room, isOwner } = authResult
+	adminAction(io, socket, 'kickUser', { right: 'kick' }, ({ room, role, payload }) => {
+		const target = findTarget(room, payload.socketIdToKick)
+		const reason = optionalText(payload.reason, 'Reason', 200) || 'No reason provided.'
 
-		const targetUser = room.activeUsers.find((u) => u.socketId === socketIdToKick)
-		if (!targetUser) return callback({ error: 'User not found in this room.' })
-
-		if (!isOwner) {
-			if (targetUser.ipAddress === room.ownerIP) return callback({ error: 'Cannot kick the room owner.' })
-			if (room.admins.some((a) => a.ip === targetUser.ipAddress)) return callback({ error: 'Only the room owner can kick admins.' })
+		if (target.socketId === socket.id) throw new AppError('You cannot kick yourself.')
+		if (!role.isOwner) {
+			const targetRole = getRole(room, target.ipAddress)
+			if (targetRole.isOwner) throw new AppError('Cannot kick the room owner.')
+			if (targetRole.isAdmin) throw new AppError('Only the room owner can kick admins.')
 		}
 
-		const kickedSocket = io.sockets.sockets.get(socketIdToKick)
-		if (kickedSocket) {
-			kickedSocket.emit('kicked', { roomName: room.name, reason: reason || 'No reason provided.' })
-			kickedSocket.leave(room.socketRoomId)
-			delete kickedSocket.currentRoomId
-			delete kickedSocket.currentRoomSocketId
-		}
-
-		room.activeUsers = room.activeUsers.filter((u) => u.socketId !== socketIdToKick)
-		await room.save()
-
-		emitMessageToRoom(io, 'SYSTEM', 'System', 'system', room._id, `${targetUser.username} has been kicked.`)
-		emitRoomDetails(io, room._id)
-		callback({ success: true, message: `${targetUser.username} kicked.` })
+		evictSocket(io, target.socketId, room, reason)
+		room.activeUsers = room.activeUsers.filter((u) => u.socketId !== target.socketId)
+		return { message: `${target.username} kicked.`, announcement: `${target.username} has been kicked.` }
 	})
 }
 

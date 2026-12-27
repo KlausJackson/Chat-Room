@@ -1,92 +1,101 @@
 import React, { useState } from 'react'
 
-function Home({ isConnected, error, setError, onJoin, onCreate }) {
+const MODES = {
+	join: { tab: 'Join a room', roomLabel: 'Room ID', placeholder: 'Paste the ID you were sent', submit: 'Join room' },
+	create: { tab: 'Create a room', roomLabel: 'Room name', placeholder: 'What is it about?', submit: 'Create room' }
+}
+
+function Home({ isConnected, notice, onJoin, onCreate }) {
+	const [mode, setMode] = useState('join')
 	const [username, setUsername] = useState('')
 	const [roomField, setRoomField] = useState('')
 	const [password, setPassword] = useState('')
-	const [mode, setMode] = useState('join')
+	const [error, setError] = useState(notice)
+	const [isSubmitting, setIsSubmitting] = useState(false)
+	const { roomLabel, placeholder, submit } = MODES[mode]
 
-	const handleSubmit = (e) => {
-		e.preventDefault()
-		if (!username.trim() || !roomField.trim()) {
-			setError('All fields are required.')
-			return
-		}
+	const switchMode = (newMode) => {
+		setMode(newMode)
+		setRoomField('')
 		setError(null)
-		if (mode === 'create') {
-			onCreate(username.trim(), roomField.trim(), password)
-		} else {
-			onJoin(username.trim(), roomField.trim(), password)
+	}
+
+	const handleSubmit = async (e) => {
+		e.preventDefault()
+		setError(null)
+		setIsSubmitting(true)
+		try {
+			const enterRoom = mode === 'create' ? onCreate : onJoin
+			await enterRoom(username.trim(), roomField.trim(), password)
+		} catch (err) {
+			setError(err.message)
+			setIsSubmitting(false)
 		}
 	}
 
 	return (
-		<div className="home-page">
-			<div className="home-card glass-card">
-				<h1 className="home-title">
-					{mode === 'create' ? '✨ Create Room' : '🚀 Join Room'}
-				</h1>
-				<p className="home-subtitle">
-					<span className={`connection-dot ${isConnected ? 'connected' : 'disconnected'}`}></span>
-					{isConnected ? 'Connected' : 'Connecting...'}
-				</p>
+		<main className="home">
+			<div className="home-intro">
+				<h1>Talk now.<br />Gone when everyone leaves.</h1>
+				<p>Open a room, share its ID, and chat. No account needed. When the last person leaves, the room closes for good.</p>
+			</div>
 
-				{error && <div className="alert alert-error">{error}</div>}
+			<div className="home-card glass">
+				<div className="tabs">
+					{Object.entries(MODES).map(([key, { tab }]) => (
+						<button key={key} type="button" aria-pressed={mode === key} onClick={() => switchMode(key)}>{tab}</button>
+					))}
+				</div>
 
-				<form onSubmit={handleSubmit} className="home-form">
-					<div>
-						<label className="label">Display Name</label>
+				{error && <div className="alert" role="alert">{error}</div>}
+
+				<form onSubmit={handleSubmit}>
+					<label className="field">
+						<span>Display name</span>
 						<input
-							type="text"
+							className="input"
 							value={username}
 							onChange={(e) => setUsername(e.target.value)}
-							className="input"
-							placeholder="Choose a display name"
+							placeholder="How others will see you"
 							maxLength={20}
+							pattern=".*\S.*"
+							title="Enter a name"
 							required
 							autoFocus
 						/>
-					</div>
-					<div>
-						<label className="label">{mode === 'create' ? 'Room Name' : 'Room ID'}</label>
+					</label>
+					<label className="field">
+						<span>{roomLabel}</span>
 						<input
-							type="text"
+							className="input"
 							value={roomField}
 							onChange={(e) => setRoomField(e.target.value)}
-							className="input"
-							placeholder={mode === 'create' ? 'Give your room a name' : 'Paste the room ID'}
-							maxLength={mode === 'create' ? 50 : undefined}
+							placeholder={placeholder}
+							maxLength={50}
+							pattern=".*\S.*"
+							title={`Enter a ${roomLabel.toLowerCase()}`}
+							autoComplete="off"
 							required
 						/>
-					</div>
-					<div>
-						<label className="label">Password (optional)</label>
+					</label>
+					<label className="field">
+						<span>Password (optional)</span>
 						<input
+							className="input"
 							type="password"
 							value={password}
 							onChange={(e) => setPassword(e.target.value)}
-							className="input"
-							placeholder="Room password"
+							placeholder={mode === 'create' ? 'Leave empty for an open room' : 'Only if the room has one'}
+							maxLength={72}
+							autoComplete="off"
 						/>
-					</div>
-
-					<button
-						type="submit"
-						disabled={!isConnected}
-						className="btn btn-primary"
-						style={{ width: '100%', padding: '12px', fontSize: '1rem' }}
-					>
-						{!isConnected ? 'Connecting...' : mode === 'create' ? 'Create Room' : 'Join Room'}
+					</label>
+					<button type="submit" className="btn btn-primary btn-large" disabled={!isConnected || isSubmitting}>
+						{isConnected ? submit : 'Connecting…'}
 					</button>
 				</form>
-
-				<div className="home-toggle">
-					<button onClick={() => { setMode(mode === 'create' ? 'join' : 'create'); setError(null); setRoomField('') }}>
-						{mode === 'create' ? 'Have a Room ID? Join instead →' : 'Need a room? Create one →'}
-					</button>
-				</div>
 			</div>
-		</div>
+		</main>
 	)
 }
 

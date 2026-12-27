@@ -1,50 +1,21 @@
-const Message = require('../../models/Message')
-const Room = require('../../models/Room')
-const { emitRoomDetails, sendSystemMessage } = require('../../utils/socketHelpers')
+const { disconnectGraceMs } = require('../../config')
+const onEvent = require('../../utils/onEvent')
+const { leaveCurrentRoom, removeUsers } = require('../../services/roomService')
 
-async function performLeave(io, socket) {
-	const { currentRoomId, currentUsername, currentRoomSocketId } = socket
-	if (!currentRoomId) return { error: 'You are not in a room.' }
+function leaveHandler(io, socket) {
+	onEvent(socket, 'leaveRoom', () => leaveCurrentRoom(io, socket))
 
-	try {
-		const room = await Room.findOne({ _id: currentRoomId, deletedAt: null })
-		if (room) {
-			socket.leave(currentRoomSocketId)
-			room.activeUsers = room.activeUsers.filter((u) => u.socketId !== socket.id)
+	socket.on('disconnect', () => {
+		const { currentRoomId } = socket
+		if (!currentRoomId) return
 
-			if (room.activeUsers.length === 0) {
-				room.deletedAt = new Date()
-				await room.save()
-				await Message.updateMany(
-					{ roomId: room._id, deletedAt: null },
-					{ deletedAt: new Date() }
-				)
-			} else {
-				await room.save()
-				if (currentUsername) {
-					await sendSystemMessage(io, room._id, `${currentUsername} has left.`)
-				}
-				emitRoomDetails(io, room._id)
-			}
-		}
-
-		delete socket.currentRoomId
-		delete socket.currentRoomSocketId
-		delete socket.currentUsername
-		return { success: true }
-	} catch (error) {
-		console.error('Error leaving room:', error)
-		return { error: 'Server error while leaving room.' }
-	}
-}
-
-function leaveRoom(io, socket) {
-	socket.on('leaveRoom', async (callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const result = await performLeave(io, socket)
-		callback(result)
+		// A page refresh also disconnects, so wait before removing the user. If they come
+		// back their entry gets a new socket ID and nothing matches here any more.
+		setTimeout(() => {
+			removeUsers(io, currentRoomId, (u) => u.socketId === socket.id)
+				.catch((error) => console.error('Error removing disconnected user:', error))
+		}, disconnectGraceMs)
 	})
 }
 
-module.exports = leaveRoom
-module.exports.performLeave = performLeave
+module.exports = leaveHandler

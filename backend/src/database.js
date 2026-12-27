@@ -1,10 +1,11 @@
 const mongoose = require('mongoose')
 const config = require('./config')
 
-function connectDB() {
-	mongoose.connect(config.mongoUri, { useNewUrlParser: true, useUnifiedTopology: true })
-		.then(() => console.log('MongoDB connected.'))
-		.catch((err) => { console.error('MongoDB connection error:', err.message); process.exit(1) })
+mongoose.set('strictQuery', true)
+
+async function connectDB() {
+	await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 10000 })
+	console.log('MongoDB connected.')
 }
 
 module.exports = connectDB

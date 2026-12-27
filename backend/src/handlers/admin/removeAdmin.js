@@ -1,26 +1,13 @@
-const { emitRoomDetails } = require('../../utils/socketHelpers')
-const createVerifyAdmin = require('../../utils/verifyAdmin')
+const { adminAction, findTarget } = require('./adminAction')
 
-function removeAdmin(io, socket) {
-	const verifyAdmin = createVerifyAdmin(socket)
-	socket.on('removeAdmin', async ({ targetSocketId }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const authResult = await verifyAdmin()
-		if (!authResult) return callback({ error: 'Authorization failed.' })
-		const { room, isOwner } = authResult
+function removeAdminHandler(io, socket) {
+	adminAction(io, socket, 'removeAdmin', { ownerOnly: 'remove admins' }, ({ room, payload }) => {
+		const target = findTarget(room, payload.targetSocketId)
+		if (!room.admins.some((a) => a.ip === target.ipAddress)) return { message: `${target.username} is not an admin.` }
 
-		const targetUser = room.activeUsers.find((u) => u.socketId === targetSocketId)
-		if (!targetUser) return callback({ error: 'Target user not found.' })
-		if (!room.admins.some((a) => a.ip === targetUser.ipAddress)) {
-			return callback({ success: true, message: `${targetUser.username} is not an admin.` })
-		}
-		if (!isOwner) return callback({ error: 'Only the room owner can remove admins.' })
-
-		room.admins = room.admins.filter((a) => a.ip !== targetUser.ipAddress)
-		await room.save()
-		callback({ success: true, message: `${targetUser.username} is no longer an admin.` })
-		emitRoomDetails(io, room._id)
+		room.admins = room.admins.filter((a) => a.ip !== target.ipAddress)
+		return { message: `${target.username} is no longer an admin.` }
 	})
 }
 
-module.exports = removeAdmin
+module.exports = removeAdminHandler

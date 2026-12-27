@@ -5,16 +5,16 @@
   "bin": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "nodemon src/index.js"
+    "dev": "node --watch src/index.js"
   },
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "Chat Room server: REST file sharing and Socket.IO messaging",
   "dependencies": {
-    "autoprefixer": "^10.4.20",
     "bad-words": "^3.0.4",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
     "express": "^4.21.0",
     "express-fileupload": "^1.5.1",
     "minio": "^8.0.7",

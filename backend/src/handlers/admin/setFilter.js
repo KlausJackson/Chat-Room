@@ -1,19 +1,27 @@
-const { emitRoomDetails } = require('../../utils/socketHelpers')
-const createVerifyAdmin = require('../../utils/verifyAdmin')
+const AppError = require('../../utils/AppError')
+const { adminAction } = require('./adminAction')
+
+const MAX_WORDS = 200
+const MAX_WORD_LENGTH = 50
 
 function setFilterHandler(io, socket) {
-	const verifyAdmin = createVerifyAdmin(socket)
-	socket.on('adminSetFilteredWords', async ({ filteredWords }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const authResult = await verifyAdmin('setBadWords')
-		if (!authResult) return callback({ error: 'Authorization failed.' })
-		const { room } = authResult
+	adminAction(io, socket, 'adminSetFilteredWords', { right: 'setBadWords' }, ({ room, payload }) => {
+		if (!Array.isArray(payload.filteredWords)) throw new AppError('Filtered words must be a list.')
 
-		if (!Array.isArray(filteredWords)) return callback({ error: 'Filtered words must be an array.' })
-		room.filteredWords = filteredWords.map((w) => w.trim().toLowerCase())
-		await room.save()
-		emitRoomDetails(io, room._id)
-		callback({ success: true, message: 'Filtered words updated.', filteredWords: room.filteredWords })
+		const words = payload.filteredWords
+			.filter((w) => typeof w === 'string')
+			.map((w) => w.trim().toLowerCase().slice(0, MAX_WORD_LENGTH))
+			.filter(Boolean)
+		room.filteredWords = [...new Set(words)].slice(0, MAX_WORDS)
+		return { message: 'Filtered words updated.', filteredWords: [...room.filteredWords] }
+	})
+
+	adminAction(io, socket, 'adminToggleDefaultFilter', { right: 'setBadWords' }, ({ room }) => {
+		room.defaultFilter = !room.defaultFilter
+		return {
+			defaultFilter: room.defaultFilter,
+			message: `Default filter is now ${room.defaultFilter ? 'enabled' : 'disabled'}.`
+		}
 	})
 }
 

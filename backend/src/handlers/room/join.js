@@ -1,72 +1,86 @@
+const { randomUUID } = require('crypto')
 const bcrypt = require('bcrypt')
-const Room = require('../../models/Room')
-const Message = require('../../models/Message')
-const { emitRoomDetails, sendSystemMessage } = require('../../utils/socketHelpers')
+const { limits } = require('../../config')
+const AppError = require('../../utils/AppError')
+const onEvent = require('../../utils/onEvent')
+const withRoomLock = require('../../utils/roomLock')
+const { requireText, optionalText } = require('../../utils/validate')
+const { assertNotBanned } = require('../../services/banService')
+const { findMessages, postSystemMessage } = require('../../services/messageService')
+const {
+	attachSocket,
+	emitRoomDetails,
+	evictSocket,
+	getOpenRoom,
+	getRole,
+	leaveCurrentRoom
+} = require('../../services/roomService')
 
-function joinRoom(socket, io, userIP) {
-	socket.on('joinRoom', async ({ username, roomId, roomPassword }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		if (!roomId || !username) {
-			return callback({ error: 'Room ID and username are required.' })
-		}
-		if (username.trim().length > 20) {
-			return callback({ error: 'Username cannot exceed 20 characters.' })
-		}
+async function assertCanEnter(room, ip, password) {
+	if (room.locked && !getRole(room, ip).isAdmin) throw new AppError('This room is locked.')
+	if (room.password && !(await bcrypt.compare(password, room.password))) {
+		throw new AppError('Incorrect room password.')
+	}
+}
 
-		try {
-			const room = await Room.findById(roomId)
-			if (!room || room.deletedAt) return callback({ error: 'Room not found.' })
+/** Adds a new user to the room. Returns whether the others should be told about it. */
+async function enterRoom(io, room, { socket, username, password }) {
+	const ip = socket.currentUserIP
+	await assertCanEnter(room, ip, password)
 
-			const isBanned = room.bannedIPs.find((b) => b.ipAddress === userIP)
-			if (isBanned) return callback({ error: 'You are banned from this room. Reason: ' + isBanned.reason })
+	const user = { socketId: socket.id, sessionToken: randomUUID(), username, ipAddress: ip }
+	const index = room.activeUsers.findIndex((u) => u.username.toLowerCase() === username.toLowerCase())
+	if (index === -1) {
+		if (room.activeUsers.length >= room.maxUsers) throw new AppError('Room is full.')
+		room.activeUsers.push(user)
+		return { user, isNew: true }
+	}
 
-			const isAdmin = room.ownerIP === userIP || room.admins.some((a) => a.ip === userIP)
-			if (room.locked && !isAdmin) return callback({ error: 'This room is locked.' })
+	// The name is only free if it is the same person coming back after losing their connection.
+	const existing = room.activeUsers[index]
+	const isSamePerson = existing.ipAddress === ip && !io.sockets.sockets.has(existing.socketId)
+	if (!isSamePerson) throw new AppError('Username already taken in this room.')
+	room.activeUsers.splice(index, 1, user)
+	return { user, isNew: false }
+}
 
-			if (room.password) {
-				if (!(await bcrypt.compare(roomPassword || '', room.password))) {
-					return callback({ error: 'Incorrect room password.' })
-				}
-			}
+/** Reconnect/reload: moves an existing user to the new socket. */
+function resumeSession(io, room, user, socket) {
+	if (user.socketId !== socket.id) {
+		evictSocket(io, user.socketId, room, 'This session was opened somewhere else.')
+	}
+	user.socketId = socket.id
+	return { user, isNew: false }
+}
 
-			const existingIdx = room.activeUsers.findIndex((u) => u.ipAddress === userIP)
-			if (existingIdx > -1) {
-				// Reconnect/reload: update socketId for the existing user
-				room.activeUsers[existingIdx].socketId = socket.id
-				room.activeUsers[existingIdx].username = username.trim()
-			} else {
-				if (room.activeUsers.some((u) => u.username === username.trim())) {
-					return callback({ error: 'Username already taken in this room.' })
-				}
-				if (room.activeUsers.length >= room.maxUsers) {
-					return callback({ error: 'Room is full.' })
-				}
-				room.activeUsers.push({ socketId: socket.id, username: username.trim(), ipAddress: userIP })
-			}
+function joinHandler(io, socket) {
+	onEvent(socket, 'joinRoom', async (payload) => {
+		const roomId = requireText(payload.roomId, 'Room ID')
+		const username = requireText(payload.username, 'Username', limits.username)
+		const password = optionalText(payload.roomPassword, 'Password', limits.password)
+		const sessionToken = optionalText(payload.sessionToken, 'Session')
 
+		if (socket.currentRoomId === roomId) throw new AppError('You are already in this room.')
+		await leaveCurrentRoom(io, socket)
+
+		return withRoomLock(roomId, async () => {
+			const room = await getOpenRoom(roomId)
+			await assertNotBanned(socket.currentUserIP, room)
+
+			const session = sessionToken && room.activeUsers.find((u) => u.sessionToken === sessionToken)
+			const { user, isNew } = session
+				? resumeSession(io, room, session, socket)
+				: await enterRoom(io, room, { socket, username, password })
 			await room.save()
 
-			socket.join(room.socketRoomId)
-			socket.currentRoomId = room._id
-			socket.currentRoomSocketId = room.socketRoomId
-			socket.currentUserIP = userIP
-			socket.currentUsername = username.trim()
+			attachSocket(socket, room, user)
+			socket.emit('loadMessages', await findMessages(room._id, {}, limits.history))
+			if (isNew) await postSystemMessage(io, room._id, `${user.username} has joined.`)
+			await emitRoomDetails(io, room._id)
 
-			callback({ success: true, room: { id: room._id.toString(), name: room.name } })
-
-			const messages = await Message.find({ roomId: room._id, deletedAt: null })
-				.sort({ timestamp: -1 })
-				.limit(50)
-				.lean()
-			socket.emit('loadMessages', messages.reverse())
-
-			await sendSystemMessage(io, room._id, `${username.trim()} has joined.`)
-			emitRoomDetails(io, room._id)
-		} catch (error) {
-			console.error('Error joining room:', error)
-			callback({ error: 'Server error while joining room.' })
-		}
+			return { room: { id: room._id.toString(), name: room.name }, sessionToken: user.sessionToken }
+		})
 	})
 }
 
-module.exports = joinRoom
+module.exports = joinHandler

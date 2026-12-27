@@ -1,14 +1,14 @@
-const roomHandler = require('./room')
-const adminHandler = require('./admin')
-const messageHandler = require('./message')
+const registerRoomHandlers = require('./room')
+const registerAdminHandlers = require('./admin')
+const registerMessageHandlers = require('./message')
 
 /**
  * Registers all socket event handlers for a connected socket.
  */
 function registerHandlers(io, socket) {
-	roomHandler(io, socket)
-	adminHandler(socket, io)
-	messageHandler(socket, io)
+	registerRoomHandlers(io, socket)
+	registerAdminHandlers(io, socket)
+	registerMessageHandlers(io, socket)
 }
 
 module.exports = registerHandlers

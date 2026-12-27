@@ -1,28 +1,18 @@
-const { emitRoomDetails } = require('../../utils/socketHelpers')
-const createVerifyAdmin = require('../../utils/verifyAdmin')
+const { limits } = require('../../config')
+const AppError = require('../../utils/AppError')
+const { ALL_RIGHTS } = require('../../utils/rights')
+const { getRole } = require('../../services/roomService')
+const { adminAction, findTarget } = require('./adminAction')
 
-function makeAdmin(io, socket) {
-	const verifyAdmin = createVerifyAdmin(socket)
-	socket.on('adminMakeAdmin', async ({ targetUserSocketId }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const authResult = await verifyAdmin()
-		if (!authResult) return callback({ error: 'Authorization failed' })
-		const { room, isOwner } = authResult
+function makeAdminHandler(io, socket) {
+	adminAction(io, socket, 'adminMakeAdmin', { ownerOnly: 'promote others to admin' }, ({ room, payload }) => {
+		const target = findTarget(room, payload.targetUserSocketId)
+		if (getRole(room, target.ipAddress).isAdmin) return { message: `${target.username} is already an admin.` }
+		if (room.admins.length >= limits.admins) throw new AppError(`Maximum of ${limits.admins} admins reached.`)
 
-		if (!isOwner) return callback({ error: 'Only the room owner can promote others to admin.' })
-		if (room.admins.length >= 10) return callback({ error: 'Maximum of 10 admins reached.' })
-
-		const targetUser = room.activeUsers.find((u) => u.socketId === targetUserSocketId)
-		if (!targetUser) return callback({ error: 'Target user not found.' })
-		if (room.admins.some((a) => a.ip === targetUser.ipAddress)) {
-			return callback({ success: true, message: `${targetUser.username} is already an admin.` })
-		}
-
-		room.admins.push({ ip: targetUser.ipAddress, rights: { kick: true, ban: true, lock: true, changePassword: true, setBadWords: true } })
-		await room.save()
-		callback({ success: true, message: `${targetUser.username} is now an admin.` })
-		emitRoomDetails(io, room._id)
+		room.admins.push({ ip: target.ipAddress, rights: { ...ALL_RIGHTS } })
+		return { message: `${target.username} is now an admin.` }
 	})
 }
 
-module.exports = makeAdmin
+module.exports = makeAdminHandler

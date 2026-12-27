@@ -1,50 +1,33 @@
-const Filter = require('bad-words')
-const Room = require('../../models/Room')
-const Message = require('../../models/Message')
+const { limits } = require('../../config')
+const AppError = require('../../utils/AppError')
+const onEvent = require('../../utils/onEvent')
+const { requireText } = require('../../utils/validate')
+const { containsDefaultBadWord, containsWord } = require('../../utils/wordFilter')
+const { getOpenRoom } = require('../../services/roomService')
+const { postMessage } = require('../../services/messageService')
 
-function sendHandler(socket, io) {
-	socket.on('sendMessage', async ({ messageText }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const { currentRoomId, currentUsername, currentUserIP, currentRoomSocketId } = socket
+function sendHandler(io, socket) {
+	onEvent(socket, 'sendMessage', async ({ messageText }) => {
+		const { currentRoomId, currentUsername, currentUserIP } = socket
+		if (!currentRoomId) throw new AppError('You must be in a room to send messages.')
 
-		if (!currentRoomId || !currentUsername || !currentUserIP || !currentRoomSocketId) {
-			return callback({ error: 'You must be in a room to send messages.' })
+		const content = requireText(messageText, 'Message', limits.messageLength)
+		const room = await getOpenRoom(currentRoomId)
+
+		if (room.defaultFilter && containsDefaultBadWord(content)) {
+			throw new AppError('Your message contains inappropriate language.')
 		}
-		if (!messageText || messageText.trim() === '') {
-			return callback({ error: 'Message cannot be empty.' })
+		if (containsWord(content, room.filteredWords)) {
+			throw new AppError('Your message contains a word that is blocked in this room.')
 		}
 
-		try {
-			const room = await Room.findOne({ _id: currentRoomId, deletedAt: null }).select('filteredWords defaultFilter').lean()
-			if (!room) return callback({ error: 'Room not found.' })
-
-			const processedMessage = messageText.trim()
-			if (room.defaultFilter && new Filter().isProfane(processedMessage)) {
-				return callback({ error: 'Your message contains inappropriate language.' })
-			}
-			if (room.filteredWords && room.filteredWords.length > 0) {
-				const customFilter = new Filter({ emptyList: true })
-				customFilter.addWords(...room.filteredWords)
-				if (customFilter.isProfane(processedMessage)) {
-					return callback({ error: 'Your message contains inappropriate language (room filter).' })
-				}
-			}
-
-			const newMessage = new Message({
-				roomId: currentRoomId,
-				senderIP: currentUserIP,
-				username: currentUsername,
-				type: 'text',
-				content: processedMessage
-			})
-			await newMessage.save()
-
-			io.to(currentRoomSocketId).emit('newMessage', newMessage)
-			callback({ success: true })
-		} catch (error) {
-			console.error('Error sending message:', error)
-			callback({ error: 'Server error while sending message.' })
-		}
+		await postMessage(io, {
+			roomId: currentRoomId,
+			senderIP: currentUserIP,
+			username: currentUsername,
+			type: 'text',
+			content
+		})
 	})
 }
 

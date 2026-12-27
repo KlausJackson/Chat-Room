@@ -1,17 +1,14 @@
 const bcrypt = require('bcrypt')
-const createVerifyAdmin = require('../../utils/verifyAdmin')
+const { limits } = require('../../config')
+const { optionalText } = require('../../utils/validate')
+const { adminAction } = require('./adminAction')
 
 function changePasswordHandler(io, socket) {
-	const verifyAdmin = createVerifyAdmin(socket)
-	socket.on('adminChangePassword', async ({ newPassword }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const authResult = await verifyAdmin('changePassword')
-		if (!authResult) return callback({ error: 'Authorization failed.' })
-		const { room } = authResult
-
-		room.password = newPassword ? await bcrypt.hash(newPassword.trim(), 10) : null
-		await room.save()
-		callback({ success: true, message: newPassword ? 'Password updated.' : 'Password removed.' })
+	// An empty password removes it
+	adminAction(io, socket, 'adminChangePassword', { right: 'changePassword' }, async ({ room, payload }) => {
+		const password = optionalText(payload.newPassword, 'Password', limits.password)
+		room.password = password ? await bcrypt.hash(password, 10) : null
+		return { message: password ? 'Password updated.' : 'Password removed.' }
 	})
 }
 

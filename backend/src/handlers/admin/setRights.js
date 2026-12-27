@@ -1,51 +1,26 @@
-const { emitRoomDetails } = require('../../utils/socketHelpers')
-const createVerifyAdmin = require('../../utils/verifyAdmin')
+const { requireText } = require('../../utils/validate')
+const AppError = require('../../utils/AppError')
+const { pickRights } = require('../../utils/rights')
+const { adminAction, findTarget } = require('./adminAction')
 
 function setRightsHandler(io, socket) {
-	const verifyAdmin = createVerifyAdmin(socket)
-	socket.on('setAdminRights', async ({ targetSocketId, newRights }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const authResult = await verifyAdmin()
-		if (!authResult) return callback({ error: 'Authorization failed.' })
-		const { room, isOwner } = authResult
+	adminAction(io, socket, 'setAdminRights', { ownerOnly: 'set admin rights' }, ({ room, payload }) => {
+		const target = findTarget(room, payload.targetSocketId)
+		const admin = room.admins.find((a) => a.ip === target.ipAddress)
+		if (!admin) throw new AppError('Target user is not an admin.')
 
-		if (!isOwner) return callback({ error: 'Only the room owner can set admin rights.' })
-
-		const targetUser = room.activeUsers.find((u) => u.socketId === targetSocketId)
-		if (!targetUser) return callback({ error: 'User not found.' })
-
-		const adminIndex = room.admins.findIndex((a) => a.ip === targetUser.ipAddress)
-		if (adminIndex === -1) return callback({ error: 'Target user is not an admin.' })
-
-		room.admins[adminIndex].rights = {
-			kick: !!newRights.kick,
-			ban: !!newRights.ban,
-			lock: !!newRights.lock,
-			changePassword: !!newRights.changePassword,
-			setBadWords: !!newRights.setBadWords
-		}
-
-		await room.save()
-		callback({ success: true, message: 'Admin rights updated.' })
-		emitRoomDetails(io, room._id)
+		admin.rights = pickRights(payload.newRights)
+		return { message: 'Admin rights updated.' }
 	})
 
-	socket.on('createRightPreset', async ({ presetName, presetRights }, callback) => {
-		if (typeof callback !== 'function') callback = () => {}
-		const authResult = await verifyAdmin()
-		if (!authResult) return callback({ error: 'Authorization failed.' })
-		const { room, isOwner } = authResult
+	adminAction(io, socket, 'createRightPreset', { ownerOnly: 'create presets' }, ({ room, payload }) => {
+		const name = requireText(payload.presetName, 'Preset name', 50)
+		const rights = pickRights(payload.presetRights)
 
-		if (!isOwner) return callback({ error: 'Only the room owner can create presets.' })
-		if (!presetName) return callback({ error: 'Preset name required.' })
-
-		const existingPreset = room.rightPresets.find((p) => p.name === presetName)
-		if (existingPreset) { existingPreset.rights = presetRights }
-		else { room.rightPresets.push({ name: presetName, rights: presetRights }) }
-
-		await room.save()
-		callback({ success: true, message: 'Preset saved.' })
-		emitRoomDetails(io, room._id)
+		const existing = room.rightPresets.find((p) => p.name === name)
+		if (existing) existing.rights = rights
+		else room.rightPresets.push({ name, rights })
+		return { message: 'Preset saved.' }
 	})
 }
 

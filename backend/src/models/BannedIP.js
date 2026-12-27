@@ -1,6 +1,5 @@
 const mongoose = require('mongoose')
 
-
 const BannedIPSchema = new mongoose.Schema(
 	{
 		ipAddress: { type: String, required: true },
@@ -10,4 +9,5 @@ const BannedIPSchema = new mongoose.Schema(
 	{ timestamps: { createdAt: 'bannedAt' } }
 )
 
+// The model holds server-wide bans, the schema is also used for each room's own bans.
 module.exports = mongoose.model('BannedIP', BannedIPSchema)

@@ -11,9 +11,14 @@ const minioClient = new Minio.Client({
 
 const BUCKET = config.minio.bucket
 
+/** Create the bucket on first run. */
+async function ensureBucket() {
+	if (!(await minioClient.bucketExists(BUCKET))) await minioClient.makeBucket(BUCKET)
+}
+
 /**
  * Upload a file buffer to MinIO.
- * @param {string} objectKey - e.g. "<roomId>/<timestamp>-<safename>"
+ * @param {string} objectKey - e.g. "<roomId>/<uuid>-<safename>"
  * @param {Buffer} buffer - file contents
  * @param {string} contentType - MIME type
  * @returns {Promise<string>} the object key
@@ -43,4 +48,4 @@ async function getFileStat(objectKey) {
 	return minioClient.statObject(BUCKET, objectKey)
 }
 
-module.exports = { uploadFile, getFileStream, getFileStat, BUCKET }
+module.exports = { ensureBucket, uploadFile, getFileStream, getFileStat }

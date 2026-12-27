@@ -17,12 +17,12 @@ const MessageSchema = new mongoose.Schema(
 			required: true
 		},
 		content: { type: String, required: true },
-        fileInfo: { 
-            name: String,
-            type: String,
-            url: String, // URL to the uploaded file
-            size: Number
-        },
+		fileInfo: {
+			name: String,
+			type: { type: String }, // MIME type. Must stay nested, or Mongoose reads fileInfo itself as a String
+			url: String, // URL to the uploaded file
+			size: Number
+		},
 		deletedAt: { type: Date, default: null }
 	},
 	{ timestamps: { createdAt: 'timestamp' } }

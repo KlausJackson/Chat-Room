@@ -1,16 +1,11 @@
-const create = require('./create')
-const join = require('./join')
-const leave = require('./leave')
-const { performLeave } = require('./leave')
+const createHandler = require('./create')
+const joinHandler = require('./join')
+const leaveHandler = require('./leave')
 
-function roomHandler(io, socket) {
-	create(socket, io, socket.currentUserIP)
-	join(socket, io, socket.currentUserIP)
-	leave(io, socket)
-
-	socket.on('disconnect', async () => {
-		await performLeave(io, socket)
-	})
+function registerRoomHandlers(io, socket) {
+	createHandler(io, socket)
+	joinHandler(io, socket)
+	leaveHandler(io, socket)
 }
 
-module.exports = roomHandler
+module.exports = registerRoomHandlers
