@@ -2,7 +2,7 @@
 
 Real-time, ephemeral chat room application built with Node.js, Express, Socket.IO, React, MinIO and MongoDB.
 
-It was made by hand, now it's made by machine... At least it's in better quality now.
+It was made by hand for learning purposes, now it's made by machine for..., for what now...? ... At least it's in better quality now.
 
 ## Features
 
@@ -187,55 +187,3 @@ Every event answers its callback with `{ success: true, ... }` or `{ error }`.
 ### Frontend
 
 Uses React, Socket.IO client and plain CSS. Messages support Markdown, which is sanitized with DOMPurify.
-
-```
-frontend/
-├── src/
-│   ├── components/
-│   │   ├── chat/
-│   │   │   ├── ChatHeader.js
-│   │   │   ├── ChatRoom.js
-│   │   │   ├── FileAttachment.js
-│   │   │   ├── MessageComposer.js
-│   │   │   ├── MessageItem.js
-│   │   │   ├── MessageList.js
-│   │   │   └── SearchPanel.js
-│   │   ├── sidebar/
-│   │   │   ├── RoomId.js
-│   │   │   ├── RoomSettings.js
-│   │   │   ├── SettingForm.js
-│   │   │   ├── Sidebar.js
-│   │   │   └── UserItem.js
-│   │   └── ui/
-│   │       ├── Avatar.js
-│   │       ├── ConfirmDialog.js
-│   │       ├── Icon.js
-│   │       ├── Switch.js
-│   │       └── Toasts.js
-│   ├── hooks/
-│   │   ├── useChatRoom.js
-│   │   └── useRoomAction.js
-│   ├── pages/
-│   │   └── Home.js
-│   ├── services/
-│   │   ├── session.js
-│   │   ├── socket.js
-│   │   └── upload.js
-│   ├── styles/
-│   │   ├── base.css
-│   │   ├── chat.css
-│   │   ├── home.css
-│   │   ├── index.css
-│   │   ├── sidebar.css
-│   │   └── ui.css
-│   ├── utils/
-│   │   ├── clipboard.js
-│   │   ├── format.js
-│   │   └── markdown.js
-│   ├── App.js
-│   └── index.js
-├── .env
-├── package-lock.json
-└── package.json
-```
-
